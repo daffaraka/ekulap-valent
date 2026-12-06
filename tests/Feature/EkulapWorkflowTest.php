@@ -698,4 +698,64 @@ class EkulapWorkflowTest extends TestCase
         $this->assertStringContainsString('A12', $stationCsv);
         $this->assertStringContainsString('A14', $stationCsv);
     }
+
+    public function test_rekapan_worker_tab_and_detail_csv_export_without_proration(): void
+    {
+        $admin = User::query()->where('username', '10010001')->firstOrFail();
+        $joko = Worker::query()->where('worker_code', 'PMN-015')->firstOrFail();
+        $slamet = Worker::query()->where('worker_code', 'PMN-016')->firstOrFail();
+
+        // Tab Rekap per Pekerja menampilkan workerRows beserta detail catatan tanpa pembagian nilai
+        $this->actingAs($admin)
+            ->get(route('rekapan.index', ['tab' => 'worker']))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('rekapan/RekapanIndex')
+                ->where('filters.tab', 'worker')
+                ->has('workerRows.0.records')
+                ->where('workerRows', function ($rows) use ($joko): bool {
+                    $row = collect($rows)->firstWhere('worker_id', $joko->id);
+                    if ($row === null) {
+                        return false;
+                    }
+
+                    $lot2 = collect($row['records'])->firstWhere('lot_number', 'HRV-20261115-002');
+                    if ($lot2 === null) {
+                        return false;
+                    }
+
+                    // HRV-20261115-002 memiliki 2 pekerja (Joko & Slamet), 15 karung, 520 Kg -> tidak dibagi
+                    return (int) $lot2['sack_count'] === 15
+                        && (float) $lot2['net_weight_kg'] === 520.0
+                        && (int) $lot2['team_size'] === 2
+                        && str_contains((string) $lot2['team_mates'], 'Slamet Riyadi');
+                })
+            );
+
+        // Ekspor CSV detail per pekerja menampilkan baris per pekerja & tanggal/stasiun
+        $workerCsvResponse = $this->actingAs($admin)
+            ->get(route('rekapan.export', ['tab' => 'worker']));
+        $workerCsvResponse->assertOk();
+        $workerCsv = $workerCsvResponse->streamedContent();
+
+        $this->assertStringContainsString('Kode Pekerja', $workerCsv);
+        $this->assertStringContainsString('Nama Pekerja', $workerCsv);
+        $this->assertStringContainsString('No. Stasiun', $workerCsv);
+        $this->assertStringContainsString('Penimbang', $workerCsv);
+        $this->assertStringContainsString('Jumlah Pekerja Tim', $workerCsv);
+        $this->assertStringContainsString('Rekan Tim', $workerCsv);
+        $this->assertStringContainsString('Berat Netto (Kg)', $workerCsv);
+        $this->assertStringContainsString($joko->worker_code, $workerCsv);
+        $this->assertStringContainsString($slamet->worker_code, $workerCsv);
+        $this->assertStringContainsString('HRV-20261115-002', $workerCsv);
+
+        // Filter CSV khusus 1 pekerja hanya memuat baris milik pekerja tersebut
+        $singleWorkerCsv = $this->actingAs($admin)
+            ->get(route('rekapan.export', ['tab' => 'worker', 'worker_id' => $joko->id]))
+            ->assertOk()
+            ->streamedContent();
+
+        $this->assertStringContainsString($joko->worker_code, $singleWorkerCsv);
+        $this->assertStringNotContainsString('PMN-014', $singleWorkerCsv);
+    }
 }

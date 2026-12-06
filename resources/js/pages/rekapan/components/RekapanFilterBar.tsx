@@ -21,7 +21,7 @@ export function RekapanFilterBar({
     divisionId,
     divisions,
     exportHref,
-    exportLabel = 'Ekspor CSV Harian',
+    exportLabel = 'Ekspor Excel Harian (.xlsx)',
     onChangeDateFrom,
     onChangeDateTo,
     onChangeDivisionId,
